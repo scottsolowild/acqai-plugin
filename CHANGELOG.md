@@ -20,6 +20,12 @@ submit ([platform.claude.com/plugins/submit](https://platform.claude.com/plugins
 after approval their CI bumps the pin when this repo moves. `./release.sh`
 shows what the next release would be.
 
+## [0.9.1] - 2026-12-28
+
+### Fixed
+- Keep your saved ACQ AI login readable by your account alone (fcf70ed)
+  Signing in saves the login's cookies to a file on your computer, and any other account on that computer could read the file and use your login. The file now opens only for the account that signed in.
+
 ## [0.9.0] - 2026-10-01
 
 ### Added
