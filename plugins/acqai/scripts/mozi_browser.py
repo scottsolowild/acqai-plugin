@@ -115,10 +115,21 @@ def _op_quiet_env() -> dict[str, str]:
 
 
 def _save_storage_state(ctx) -> None:
-    """Write decrypted cookies so a later headless run can inject them."""
+    """Write decrypted cookies so a later headless run can inject them.
+
+    Whoever can read the file is signed in as the member, so it opens for
+    their own account alone. Playwright's own write would leave it readable
+    by every account on the computer.
+    """
+    tmp = STATE_FILE.with_name(STATE_FILE.name + ".tmp")
     try:
         STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        ctx.storage_state(path=str(STATE_FILE))
+        data = json.dumps(ctx.storage_state())
+        tmp.unlink(missing_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(data)
+        os.replace(tmp, STATE_FILE)
     except Exception:
         return
 
