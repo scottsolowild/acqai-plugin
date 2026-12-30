@@ -137,7 +137,7 @@ class SendChecks(CliCase):
     def test_a_private_name_is_a_not_line_in_the_dry_run(self):
         r = self.run_cli("send", "Should JANE DOE get the pilot?", "--dry-run")
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("private:   NOT ready: the question names Jane Doe", r.stdout)
+        self.assertIn("private:   NOT ready: Jane Doe is on your private list", r.stdout)
         self.assertIn("not ready: fix each NOT line", r.stdout)
         self.assertIn("dry run: nothing sent", r.stdout)
 
@@ -147,13 +147,18 @@ class SendChecks(CliCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         r = self.run_cli("send", "Plan the annual review with Ann.", "--dry-run")
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("names Ann", r.stdout)
+        self.assertIn("Ann is on your private list", r.stdout)
+
+    def test_two_private_names_read_as_two(self):
+        line = acqai._names_stop(["Jane Doe", "Ann"])
+        self.assertIn("Jane Doe and Ann are on your private list", line)
+        self.assertIn("Take the names out", line)
 
     def test_a_live_send_stops_on_a_private_name_before_it_asks(self):
         # No -y and no terminal: past the names check this would be exit 3.
         r = self.run_cli("send", "Should Jane Doe get the pilot?")
         self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn("names Jane Doe", r.stderr)
+        self.assertIn("Jane Doe is on your private list", r.stderr)
         self.assertIn("Nothing was sent.", r.stderr)
 
 
@@ -247,7 +252,7 @@ class Paste(CliCase):
         self.clipboard("Should Jane Doe get the pilot?")
         r = self.run_cli("send", "--paste", "--dry-run", path=str(self.bin))
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("names Jane Doe", r.stdout)
+        self.assertIn("Jane Doe is on your private list", r.stdout)
 
     def test_an_empty_clipboard_or_no_tool_or_a_file_too_is_usage(self):
         empty = self.bin / "empty"
@@ -362,8 +367,13 @@ class Outcome(CliCase):
     def test_a_record_with_no_shift_says_what_that_claims(self):
         # A record replaces the one before it, so the line asks for the same
         # lines again with the shift, and a lone --shift would wipe the adopt.
-        self.answer()
+        path = self.answer()
         r = self.run_cli("outcome", ANSWER, "--adopt", "Lead with the pilot.")
+        self.assertNotIn("no shift", r.stderr, "one exchange had no follow-up")
+        path.write_text(path.read_text(encoding="utf-8")
+                        + "\n## Claude ➡️ ACQ\n\nThe list is 40 people.\n"
+                          "\n## ACQ ➡️ Claude\n\nThe pilot still.\n", encoding="utf-8")
+        r = self.run_cli("outcome", ANSWER, "--adopt", "Lead with the pilot first.")
         self.assertIn("no shift on this record", r.stderr)
         self.assertIn("the same lines again", r.stderr)
 
@@ -522,12 +532,23 @@ class Ready(CliCase):
         self.profile.write_text("{}", encoding="utf-8")
         code, out, err, calls = self.ready()
         self.assertEqual(code, 0, out + err)
-        self.assertIn("ready: ask with", out)
+        self.assertIn("ready. Ask with", out)
         self.assertIn("login:      profile saved", out)
         self.assertEqual(calls["checked"], 1, "the saved session is checked")
         self.assertEqual(calls["setup"], [])
         self.assertEqual(calls["login"], [])
         self.assertEqual(calls["hop"], [["ready"]])
+
+    def test_in_a_chat_ready_names_what_to_type_there(self):
+        # A member under the connector types no command, and a line that ends
+        # on -y would hand them a send with their own yes already given.
+        self.profile.write_text("{}", encoding="utf-8")
+        for name, line in (("acqai", "ready. Ask in the chat, or type /acq and your question."),
+                           ("acqai.py", 'ready. Ask with acqai.py send "…"')):
+            with mock.patch.object(acqai, "SELF", name):
+                code, out, err, _ = self.ready()
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(out.splitlines()[-1], line)
 
     def test_no_login_saved_opens_the_window(self):
         code, out, err, calls = self.ready()
@@ -535,7 +556,7 @@ class Ready(CliCase):
         self.assertEqual(calls["login"], [[]])
         self.assertEqual(calls["checked"], 0, "nothing to check before a login")
         self.assertIn("no login saved yet", err)
-        self.assertIn("ready: ask with", out)
+        self.assertIn("ready. Ask with", out)
 
     def test_an_expired_session_opens_the_window(self):
         self.profile.write_text("{}", encoding="utf-8")
@@ -545,7 +566,7 @@ class Ready(CliCase):
         self.assertEqual(calls["checked"], 1)
         self.assertEqual(calls["login"], [[]])
         self.assertIn("sign-in page", err)
-        self.assertIn("ready: ask with", out)
+        self.assertIn("ready. Ask with", out)
 
     def test_missing_playwright_runs_setup_and_carries_the_company(self):
         code, out, err, calls = self.ready("--company", "Acme", playwright=False)
@@ -560,7 +581,7 @@ class Ready(CliCase):
         self.assertEqual(code, 1, out + err)
         self.assertIn("NOT ready. route: not learned yet", err)
         self.assertIn("discover --from-curl", err)
-        self.assertNotIn("ready: ask with", out)
+        self.assertNotIn("ready. Ask with", out)
 
     def test_a_chat_from_the_other_app_is_the_stop(self):
         self.profile.write_text("{}", encoding="utf-8")
@@ -568,7 +589,7 @@ class Ready(CliCase):
         self.assertEqual(code, 1, out + err)
         self.assertIn("NOT ready: Mozi chat 18711427… is from the older app", err)
         self.assertIn("--new starts a fresh thread", err)
-        self.assertNotIn("ready: ask with", out)
+        self.assertNotIn("ready. Ask with", out)
 
     def test_a_dry_run_names_the_steps_and_runs_nothing(self):
         code, out, err, calls = self.ready("--dry-run", route=None)

@@ -150,6 +150,35 @@ class LoginLoop(WaitCase):
         self.assertGreaterEqual(page.waits, 1)
         self.assertIn("logged in, session saved.", self.out.getvalue())
 
+    def _login_never_signed_in(self, *, tty: bool, enter: mock.Mock):
+        self.route = ROUTE
+        page = SlowPage(on_wait=lambda: self.clock.sleep(0.5))
+        page.locator = lambda _selector: _Loc(False)
+        ctx = mock.Mock(pages=[page])
+        ctx.cookies = mock.Mock(return_value=[])
+        stdin = mock.Mock()
+        stdin.isatty.return_value = tty
+        with mock.patch.object(mozi_browser, "_import_playwright",
+                               return_value=lambda: mock.MagicMock()), \
+                mock.patch.object(mozi_browser, "_context", return_value=ctx), \
+                mock.patch.object(mozi_browser.sys, "stdin", stdin), \
+                mock.patch("builtins.input", enter):
+            mozi_browser.login(wait_s=60)
+
+    def test_with_no_terminal_the_wait_ends_without_asking_for_enter(self):
+        # input() on an open pipe nobody writes to never returns.
+        enter = mock.Mock()
+        with self.assertRaises(mozi_browser.BrowserNotReady):
+            self._login_never_signed_in(tty=False, enter=enter)
+        enter.assert_not_called()
+        self.assertNotIn("press Enter", self.out.getvalue())
+
+    def test_at_a_terminal_enter_saves_after_the_wait(self):
+        enter = mock.Mock(return_value="")
+        self._login_never_signed_in(tty=True, enter=enter)
+        enter.assert_called_once()
+        self.assertIn("logged in, session saved.", self.out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

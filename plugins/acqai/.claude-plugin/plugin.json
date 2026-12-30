@@ -3,7 +3,7 @@
   "name": "acqai",
   "displayName": "ACQ AI in Claude",
   "version": "0.10.0",
-  "description": "Ask ACQ AI (Mozi) from Cowork or Claude Code with your own docs as the context: Claude writes the question, sends it through your own signed-in browser on your yes, refines the answer with follow-up questions, and brings the mechanics home with the edits they imply.",
+  "description": "Ask ACQ AI (Mozi) from Cowork or Claude Code with your own docs as the context: Claude writes the question, sends it through your own signed-in browser on your yes, refines the answer with follow-up questions, and sorts it into edits for your docs.",
   "author": {
     "name": "Scott Solo",
     "url": "https://github.com/scottsolowild"

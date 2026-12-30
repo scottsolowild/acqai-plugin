@@ -674,8 +674,11 @@ def _private_hits(text: str) -> list:
 
 
 def _names_stop(hits: list) -> str:
-    return (f"the question names {', '.join(hits)}, and {NAMES_FILE} keeps "
-            "them home. Take them out, then send again.")
+    one = len(hits) == 1
+    names = hits[0] if one else ", ".join(hits[:-1]) + " and " + hits[-1]
+    return (f"{names} {'is' if one else 'are'} on your private list "
+            f"({NAMES_FILE}), so this can't go out yet. Take the "
+            f"name{'' if one else 's'} out, or write what to call them.")
 
 
 # --- commands -----------------------------------------------------------------
@@ -865,7 +868,10 @@ def cmd_ready(rest: list) -> int:
             return 1
         print("ready: nothing to run (dry run)")
         return 0
-    print(f'ready: ask with {SELF} send "…" -y')
+    # Under the connector the person is in a chat, so the line names what they
+    # type there. By hand it names the command, which asks for their yes.
+    print("ready. Ask in the chat, or type /acq and your question."
+          if SELF == "acqai" else f'ready. Ask with {SELF} send "…"')
     return 0
 
 
@@ -923,7 +929,7 @@ def cmd_send(rest: list, argv: list) -> int:
         # the exit says so, and a caller can check before it asks for a yes.
         blocked = bool(why or hits)
         if blocked:
-            rows.append("not ready: fix each NOT line above, then rehearse again")
+            rows.append("not ready: fix each NOT line above, then try the dry run again")
         rows.append("dry run: nothing sent")
         print("\n".join(rows))
         return 1 if blocked else 0
@@ -1159,7 +1165,9 @@ def cmd_outcome(rest: list) -> int:
         return 0
     path.write_text(new, encoding="utf-8")
     _say(f"recorded on {path.name}")
-    if items and all(kind != "shift" for kind, _ in items):
+    # One exchange had no follow-up, so there is no shift to have left out.
+    if (items and len(parts["exchanges"]) > 1
+            and all(kind != "shift" for kind, _ in items)):
         _say(NO_SHIFT)
     return 0
 

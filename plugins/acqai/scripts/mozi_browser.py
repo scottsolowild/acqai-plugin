@@ -216,7 +216,7 @@ def _context(playwright, *, headless: bool):
         msg = str(err).lower()
         if "already in use" in msg or "existing browser session" in msg:
             raise BrowserNotReady(
-                "the Mozi browser profile is already open; close that "
+                "the ACQ AI browser profile is already open; close that "
                 f"Chromium window, then run {mozilib.CMD} login again"
             ) from err
         raise
@@ -393,8 +393,8 @@ def recover_google_oauth(page, ctx) -> bool:
     """
     if not _google_oauth_failed_anywhere(ctx, page):
         return False
-    print("acqai: Google sign-in failed (their OAuth client was deleted). "
-          "Use the email box (OTP).",
+    print("acqai: Google sign-in failed on ACQ's side (their OAuth client was "
+          "deleted). Sign in with the code it emails you.",
           file=sys.stderr, flush=True)
     _abort_google_oauth(ctx)
     try:
@@ -519,6 +519,15 @@ def _await_session(page, ctx, timeout: float) -> bool:
             return True
         time.sleep(0.25)
     return False
+
+
+def _at_a_terminal() -> bool:
+    """True when a person can press Enter where a message prints. The plugin's
+    connector runs a login with no terminal, so its messages leave Enter out."""
+    try:
+        return sys.stdin.isatty()
+    except Exception:
+        return False
 
 
 def _enter_pressed() -> bool:
@@ -658,7 +667,7 @@ def _ensure_company(page, *, company: str | None = None,
     if not name:
         if not _company_hint_shown:
             _company_hint_shown = True
-            print("acqai: Mozi asks which company to use. Click it in the window, "
+            print("acqai: ACQ AI asks which company to use. Click it in the window, "
                   "or set MOZI_COMPANY (the plugin: setup --company NAME) so it "
                   "is picked for you.", file=sys.stderr, flush=True)
         return False
@@ -697,14 +706,16 @@ def login(*, company: str | None = None, wait_s: int = 600) -> None:
         page.goto(mozilib.chat_page_url(), wait_until="domcontentloaded")
         pick = (f"I'll select {name!r} when the company list appears."
                 if name else "If a company list appears, click yours.")
-        print("A browser opened. Sign into Mozi with the email box (OTP). "
-              "If a sign-in upgrade page appears, continue through it. "
+        print("A browser window opened. Sign into ACQ AI with the code it emails "
+              "you. If a sign-in upgrade page appears, continue through it. "
               + pick, flush=True)
         if not _route_learned():
             print("Once you are in, send one short message in that window "
-                  "(hi is enough). I learn the chat route from it.", flush=True)
-        print("Press Enter here to save as soon as you're in.",
-              flush=True)
+                  "(hi is enough). It shows where your questions go.",
+                  flush=True)
+        if _at_a_terminal():
+            print("Press Enter here to save as soon as you're in.",
+                  flush=True)
         print(f"acqai: opened {(page.url or '').strip() or 'unknown url'}",
               file=sys.stderr, flush=True)
         forced = False
@@ -749,9 +760,9 @@ def login(*, company: str | None = None, wait_s: int = 600) -> None:
                     if _upgrade_shown(page):
                         here += "; sign-in upgrade page"
                     elif _logged_in(page) and not _auth_signed_in(ctx):
-                        here += "; session handshake not finished"
-                    print(f"acqai: still waiting ({here}). "
-                          "Press Enter here to save.",
+                        here += ", and the sign-in is still finishing"
+                    enter = " Press Enter here to save." if _at_a_terminal() else ""
+                    print(f"acqai: still waiting ({here}).{enter}",
                           file=sys.stderr, flush=True)
                     last_status = now
                 # A Playwright call, as in _wait_for_route, so the route
@@ -763,14 +774,18 @@ def login(*, company: str | None = None, wait_s: int = 600) -> None:
                     time.sleep(0.5)
             ok = _session_ready(page, ctx)
             if not ok and not forced:
-                print("Still waiting on Clerk. Finish the email code if "
-                      "one is up, then press Enter here to save.",
-                      flush=True)
-                try:
-                    input()
-                    forced = True
-                except EOFError:
-                    pass
+                # Only a terminal has an Enter to wait for. With no terminal,
+                # input() can hold for good on a pipe nobody writes to, so
+                # this looks at the page once more and ends.
+                if _at_a_terminal():
+                    print("Still waiting on the sign-in. If the window asks "
+                          "for the emailed code, enter it, then press Enter "
+                          "here to save.", flush=True)
+                    try:
+                        input()
+                        forced = True
+                    except EOFError:
+                        pass
                 page = _active_page(ctx, page)
                 if not google_recovered:
                     google_recovered = recover_google_oauth(page, ctx)
@@ -828,8 +843,9 @@ def _learn_route(request) -> None:
 def _wait_for_route(ctx, page, wait_s: int = 300) -> None:
     """Signed in, and no route on file yet: hold the window open until the
     member's first message teaches it, Enter is pressed, or wait_s runs out."""
-    print("Signed in. Send one short message in the window so I can learn "
-          "the chat route (or press Enter here to skip for now).", flush=True)
+    enter = " (or press Enter here to skip it for now)" if _at_a_terminal() else ""
+    print("Signed in. Send one short message in the window, and it shows where "
+          f"your questions go{enter}.", flush=True)
     deadline = time.monotonic() + max(10, wait_s)
     while time.monotonic() < deadline:
         if _route_learned() or _enter_pressed():
@@ -858,7 +874,7 @@ def require_session(*, timeout: int = 15) -> None:
     from an open login window is the usual case).
     """
     sync_playwright = _import_playwright()
-    print("acqai: checking Mozi session…", file=sys.stderr, flush=True)
+    print("acqai: checking the ACQ AI sign-in…", file=sys.stderr, flush=True)
     ok = False
     here = ""
     try:
@@ -876,7 +892,7 @@ def require_session(*, timeout: int = 15) -> None:
         raise
     except Exception as err:
         raise BrowserNotReady(
-            f"could not open the Mozi browser profile ({err}); "
+            f"could not open the ACQ AI browser profile ({err}); "
             f"close any open login window, or run {mozilib.CMD} login"
         ) from err
     if not ok:
@@ -885,13 +901,13 @@ def require_session(*, timeout: int = 15) -> None:
         low = (here or "").lower()
         if "accounts.google.com" in low or "deleted_client" in low:
             google = ("; Google sign-in failed (OAuth client deleted). "
-                      "Use the email box")
+                      "Sign in with the emailed code")
         company = ("" if company_name() else
                    "; if Mozi asked which company, set MOZI_COMPANY")
         raise BrowserNotReady(
             f"the browser profile is not logged in; run {mozilib.CMD} login"
             + google + company + where)
-    print("acqai: Mozi session ok.", file=sys.stderr, flush=True)
+    print("acqai: signed in to ACQ AI.", file=sys.stderr, flush=True)
 
 
 def _refused(status: int, what: str, text: str) -> mozilib.MoziError:
@@ -924,7 +940,7 @@ def send(question: str, *, chat_id: str | None = None,
         chat_id if chat_id is not None else mozilib.load_chat_id(), cfg)
     created = False
     sync_playwright = _import_playwright()
-    print("acqai: opening Mozi in browser…", file=sys.stderr, flush=True)
+    print("acqai: opening ACQ AI in the browser…", file=sys.stderr, flush=True)
     with sync_playwright() as p:
         ctx = _context(p, headless=headless)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -964,16 +980,16 @@ def send(question: str, *, chat_id: str | None = None,
             print(f"acqai: new portal chat {used[:8]}…",
                   file=sys.stderr, flush=True)
         elif cid:
-            print(f"acqai: continuing Mozi chat {cid[:8]}…",
+            print(f"acqai: continuing ACQ AI chat {cid[:8]}…",
                   file=sys.stderr, flush=True)
         else:
-            print("acqai: new Mozi chat…", file=sys.stderr, flush=True)
-        print("acqai: posting to Mozi…", file=sys.stderr, flush=True)
+            print("acqai: new ACQ AI chat…", file=sys.stderr, flush=True)
+        print("acqai: posting to ACQ AI…", file=sys.stderr, flush=True)
         res = page.evaluate(_FETCH_JS, {"url": cfg["url"], "body": body})
         _close(ctx, save=True)
     if res["status"] >= 400:
         raise _refused(res["status"], f"chat send ({cfg['url']})", res["text"])
-    print("acqai: Mozi answered.", file=sys.stderr, flush=True)
+    print("acqai: ACQ AI answered.", file=sys.stderr, flush=True)
     chat = mozilib.chat_ref(used, cfg["url"])
     mozilib.save_chat_id(chat)
     return mozilib.extract_answer(res["text"].encode("utf-8"), cfg), chat

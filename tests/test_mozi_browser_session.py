@@ -5,6 +5,8 @@ it imports only the transport pair.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -502,6 +504,20 @@ class EnterAndPages(unittest.TestCase):
                                return_value=([stdin], [], [])):
             self.assertTrue(mozi_browser._enter_pressed())
         stdin.readline.assert_called_once()
+
+    def test_a_message_names_enter_only_at_a_terminal(self):
+        # The plugin's connector runs a login with no terminal, so a line that
+        # says to press Enter there names a place the member does not have.
+        for tty in (True, False):
+            stdin, out = mock.Mock(), io.StringIO()
+            stdin.isatty.return_value = tty
+            with mock.patch.object(mozi_browser.sys, "stdin", stdin), \
+                 mock.patch.object(mozi_browser, "_route_learned",
+                                   return_value=True), \
+                 contextlib.redirect_stdout(out):
+                mozi_browser._wait_for_route(mock.Mock(), mock.Mock())
+            self.assertIn("Send one short message", out.getvalue())
+            self.assertEqual("press Enter" in out.getvalue(), tty)
 
     def test_active_page_prefers_a_logged_in_tab(self):
         signin = mock.Mock(url="https://accounts.google.com/", frames=[])
