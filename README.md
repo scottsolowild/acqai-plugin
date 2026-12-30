@@ -127,6 +127,7 @@ and no folder at all still works: Claude sends your question on its own.
 - **Writes the question from your docs.** The situation, the numbers, the decision, and the docs that matter, pasted in whole, with a standing ask that ACQ AI use your terms and say what each recommendation rests on.
 - **Sends it through your own browser.** Playwright drives a private Chromium that you signed into once. The session stays on your machine.
 - **Refines with questions.** Claude reads the answer and asks a follow-up or two in the same ACQ AI conversation, each carrying a number or a result from your docs that ACQ AI did not have yet. Each answer builds on the last, so "go deeper on point two" works too. A new topic starts a new conversation.
+- **Looks for the best answer with ACQ AI.** Claude writes to ACQ AI as a peer. A line that would override its answer, or tell it what to do, goes out as an invitation. When an answer surprises Claude, it brings in what ACQ AI could not see yet and asks again, and it leaves open which answer is best. Where an answer shifts, the file records what ACQ AI first said, what Claude sent, and what it then said, so you see which detail mattered.
 - **Brings the mechanics home.** Claude labels what ACQ AI said and what it added, then sorts the answer: adopt (an edit, drafted in your voice), later, or drop. What you decide is recorded on the answer's file, so the list of answers shows which ones you acted on.
 
 ## The rules
@@ -220,7 +221,7 @@ starts a fresh conversation, and `--continue` goes back to the one an answer on
 file used. `--why` keeps a follow-up's reason above it in that file. `--paste`
 takes the question from the clipboard, after an optional note. `show` prints
 one answer's whole file. `names` lists the private names. `outcome` reads or records the top of an answer's file, the
-best answer and what came of it (adopt, suggest, later, or drop), and
+best answer and what came of it (adopt, suggest, later, drop, or shift), and
 `answers --regroup` merges the one-file-per-send answers of earlier versions
 into one file per chat.
 

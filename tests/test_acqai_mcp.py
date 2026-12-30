@@ -29,6 +29,8 @@ sys.path.insert(0, str(SCRIPTS))
 import acqai_mcp  # noqa: E402
 
 ANSWER = "2026-09-23-220939-which-lane-first.md"
+SHIFT = ("ACQ AI first said the webinar. Claude sent the list size. "
+         "ACQ AI then said the bridge.")
 # An answer file in the shape send writes; outcome turns it into the digest.
 ANSWER_BODY = textwrap.dedent("""\
     # ACQ AI · 2026-09-23 22:09
@@ -186,13 +188,13 @@ class OverStdio(unittest.TestCase):
         (answers / ANSWER).write_text(ANSWER_BODY, encoding="utf-8")
         r = self.serve(INIT, call(1, "answers"),
                        call(2, "outcome", answer="2026-09-23-2209", adopt=["Lead with the bridge."],
-                            best_answer="- The bridge first."),
+                            shift=[SHIFT], best_answer="- The bridge first."),
                        call(3, "answer", name="2026-09-23-2209"),
                        call(4, "answer", name="2026-01-01"))
         self.assertIn(ANSWER, self.text(r[1]))
         self.assertFalse(r[2]["result"]["isError"], self.text(r[2]))
         whole = self.text(r[3])
-        self.assertIn("- adopt: Lead with the bridge.", whole)
+        self.assertIn(f"- adopt: Lead with the bridge.\n- shift: {SHIFT}", whole)
         self.assertIn("- The bridge first.", whole)
         self.assertIn("The bridge.", whole)
         self.assertTrue(r[4]["result"]["isError"])

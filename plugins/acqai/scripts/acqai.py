@@ -31,11 +31,14 @@ own docs as the context, one paced question at a time, each one on your yes.
   acqai.py names                      the names a send will not carry out
   acqai.py names add|remove NAME ...  add or remove one (--dry-run shows the change)
   acqai.py outcome ANSWER             what came of an answer: adopt, suggest,
-                                      later, drop, and the best answer
+                                      later, drop, shift, and the best answer
   acqai.py outcome ANSWER --adopt "…" record it at the top of the file (also
                                       --suggest, --later, --drop, each can repeat;
                                       --answer and --title set the digest; and
                                       --dry-run shows the top it would write)
+  acqai.py outcome ANSWER --shift "…" an answer that shifted after a follow-up:
+                                      what ACQ AI first said, what Claude sent,
+                                      and what it then said
   acqai.py discover --from-curl FILE  learn the route by hand from a Copy-as-cURL
                                       (- for stdin), when login did not catch it
   acqai.py answers [N]                the last N conversations on file (default
@@ -295,9 +298,42 @@ NONE_YET = "_(none yet)_"
 # A follow-up's reason, above its message. A note on the file, not text ACQ saw.
 WHY = "> Why: "
 # What an answer led to: a change made, a change proposed and not made yet, an
-# idea kept for later, and what was turned down.
-KINDS = ("adopt", "suggest", "later", "drop")
+# idea kept for later, and what was turned down. A shift is an answer that
+# changed after a follow-up, with the message that came between, so the person
+# reads which detail mattered and how Claude put it.
+KINDS = ("adopt", "suggest", "later", "drop", "shift")
+SHIFT_PARTS = ("ACQ AI first said ", "Claude sent ", "ACQ AI then said ")
+SHIFT_SHAPE = ("ACQ AI first said <its first answer>. Claude sent <the follow-up>. "
+               "ACQ AI then said <its answer after>.")
+# A record with no shift makes a claim, so the write says it back while the one
+# left out can still go on. A record replaces the one before it, so the way to
+# add a shift is the same lines again with it.
+NO_SHIFT = ("no shift on this record, so it says ACQ AI's answer stayed the same "
+            "after each follow-up. A record replaces the one before it, so where "
+            f'an answer changed, record the same lines again with --shift "{SHIFT_SHAPE}"')
 _KINDS = KINDS
+_HAS_WORD = re.compile(r"\w")
+
+
+def is_shift(text):
+    """True when a line holds a shift's three parts in order, with a word in each.
+
+    A part may quote the words a later part opens on, so each place an opener
+    stands is tried, and one split with a word in every part is enough."""
+    first, sent, then = SHIFT_PARTS
+    if not text.startswith(first):
+        return False
+    i = text.find(sent, len(first))
+    while i != -1:
+        if _HAS_WORD.search(text, len(first), i):
+            j = text.find(then, i + len(sent))
+            while j != -1:
+                if (_HAS_WORD.search(text, i + len(sent), j)
+                        and _HAS_WORD.search(text, j + len(then))):
+                    return True
+                j = text.find(then, j + 1)
+        i = text.find(sent, i + 1)
+    return False
 _RECORD = re.compile(r"^- (" + "|".join(KINDS) + r"): (.+)$")
 _ANSWERED = re.compile(r"answered in chat (\S+)")
 _META = re.compile(r"^\*ACQ AI · (\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?: · [^*]*)?\*$")
@@ -1083,6 +1119,8 @@ def cmd_outcome(rest: list) -> int:
             text = rest[i + 1].strip()
             if "\n" in text:
                 raise ValueError(f"{flag} takes one line. Pass the flag again for another.")
+            if flag == "--shift" and not is_shift(text):
+                raise ValueError(f"--shift reads: {SHIFT_SHAPE}")
             items.append((flag[2:], text))
             i += 2
             continue
@@ -1090,7 +1128,7 @@ def cmd_outcome(rest: list) -> int:
         i += 1
     if len(args) != 1:
         _say('outcome takes one answer: outcome ANSWER [--answer "…"] [--title "…"] '
-             '[--adopt "…"] [--suggest "…"] [--later "…"] [--drop "…"]')
+             '[--adopt "…"] [--suggest "…"] [--later "…"] [--drop "…"] [--shift "…"]')
         return 2
     path = _answer_file(args[0])
     body = path.read_text(encoding="utf-8")
@@ -1121,6 +1159,8 @@ def cmd_outcome(rest: list) -> int:
         return 0
     path.write_text(new, encoding="utf-8")
     _say(f"recorded on {path.name}")
+    if items and all(kind != "shift" for kind, _ in items):
+        _say(NO_SHIFT)
     return 0
 
 
