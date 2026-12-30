@@ -6,12 +6,12 @@ computer.
                             starts it, in Claude Code and in Cowork)
   acqai_mcp.py -h           this text
 
-Cowork runs shell commands in a Linux VM on the member's computer. The VM has
-no screen for the sign-in window, a home folder of its own, and filtered
-network, so acqai.py run from its shell cannot reach ACQ AI. A plugin's local
-MCP server runs on the computer itself, outside the VM, with the member's
-screen, network, and ~/.config/acqai. Claude Code loads the same server, so
-both apps run one path.
+Cowork runs shell commands in a Linux VM, in the cloud or on the member's
+computer. The VM has no screen for the sign-in window, a home folder of its
+own, and filtered network, so acqai.py run from its shell cannot reach ACQ AI.
+A plugin's local MCP server runs on the computer itself, outside the VM, with
+the member's screen, network, and ~/.config/acqai. Claude Code loads the same
+server, so both apps run one path.
 
 Each tool runs one acqai.py command and hands back what it printed, with the
 exit code on the last line. The logic stays in acqai.py, and this file maps a
