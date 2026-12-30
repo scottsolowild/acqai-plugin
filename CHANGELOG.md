@@ -20,6 +20,12 @@ submit ([platform.claude.com/plugins/submit](https://platform.claude.com/plugins
 after approval their CI bumps the pin when this repo moves. `./release.sh`
 shows what the next release would be.
 
+## [0.10.0] - 2026-12-30
+
+### Added
+- Invite ACQ AI to find the best answer with you (e22bda0)
+  Claude and ACQ AI now look for the best answer together. A line of Claude's that would override ACQ AI's answer, or tell it what to do, goes out as an invitation. When an answer surprises Claude, it brings in what ACQ AI could not see yet and asks again, and it leaves open which answer is best. Where an answer shifts, you can read which detail mattered.
+
 ## [0.9.1] - 2026-12-28
 
 ### Fixed
