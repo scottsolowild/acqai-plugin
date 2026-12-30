@@ -221,7 +221,9 @@ TOOLS = [
             "With no record fields, it reads. A record replaces the one "
             "before it. adopt is a change made, suggest a change drafted that "
             "waits on the person's yes, later an idea kept, and drop what "
-            "was turned down, one line each."),
+            "was turned down, one line each. shift is an answer that changed "
+            "after a follow-up, one line each: \"ACQ AI first said …. Claude "
+            "sent …. ACQ AI then said ….\""),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -232,6 +234,7 @@ TOOLS = [
                 "suggest": _LINES,
                 "later": _LINES,
                 "drop": _LINES,
+                "shift": _LINES,
                 "dry_run": dict(_BOOL, description="Show the top it would write, and write nothing."),
             },
             "required": ["answer"],
@@ -549,7 +552,7 @@ def tool_outcome(args: dict) -> tuple:
         argv += ["--title", title]
     if best is not None:
         argv += ["--answer", best]
-    for kind in ("adopt", "suggest", "later", "drop"):
+    for kind in ("adopt", "suggest", "later", "drop", "shift"):
         for line in _lines(args, kind):
             argv += [f"--{kind}", line]
     if _get(args, "dry_run", bool):

@@ -326,6 +326,47 @@ class Outcome(CliCase):
         self.assertNotIn("First try.", body)
         self.assertEqual(body.count("## What changed"), 1)
 
+    def test_a_shift_names_both_answers_and_what_came_between(self):
+        self.answer()
+        shift = ("ACQ AI first said to lead with the webinar. Claude sent the list "
+                 "size, 40 people. ACQ AI then said to lead with the pilot.")
+        r = self.run_cli("outcome", ANSWER, "--adopt", "Lead with the pilot.", "--shift", shift)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("no shift on this record", r.stderr)
+        self.assertEqual(self.run_cli("outcome", ANSWER).stdout.splitlines()[1:],
+                         ["- adopt: Lead with the pilot.", f"- shift: {shift}"])
+        self.assertIn("adopt 1, shift 1", self.run_cli("answers").stdout)
+        # A shift with a part missing or out of order leaves the person to guess
+        # which detail mattered, so the record refuses it.
+        for short in ("ACQ AI moved to the pilot.",
+                      "Claude sent the list size. ACQ AI first said A. ACQ AI then said B.",
+                      "ACQ AI first said . Claude sent . ACQ AI then said .",
+                      "ACQ AI first said A. Claude sent . ACQ AI then said B."):
+            r = self.run_cli("outcome", ANSWER, "--shift", short)
+            self.assertEqual(r.returncode, 2, short)
+            self.assertIn("--shift reads", r.stderr)
+
+    def test_a_shift_may_quote_an_opener_inside_a_part(self):
+        # An answer can quote the words a later part opens on, so the record
+        # reads the whole line for three parts with words in each.
+        self.answer()
+        for shift in ('ACQ AI first said its note read "ACQ AI then said yes". Claude '
+                     "sent the list size. ACQ AI then said to lead with the pilot.",
+                     'ACQ AI first said "Claude sent too little". Claude sent the '
+                     "list size. ACQ AI then said to lead with the pilot."):
+            r = self.run_cli("outcome", ANSWER, "--shift", shift)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(self.run_cli("outcome", ANSWER).stdout.splitlines()[1:],
+                             [f"- shift: {shift}"])
+
+    def test_a_record_with_no_shift_says_what_that_claims(self):
+        # A record replaces the one before it, so the line asks for the same
+        # lines again with the shift, and a lone --shift would wipe the adopt.
+        self.answer()
+        r = self.run_cli("outcome", ANSWER, "--adopt", "Lead with the pilot.")
+        self.assertIn("no shift on this record", r.stderr)
+        self.assertIn("the same lines again", r.stderr)
+
     def test_a_heading_inside_the_answer_is_not_the_record(self):
         path = self.answer(answer="## What came of it\n\n- adopt: ACQ AI's own list")
         self.assertIn("No record", self.run_cli("outcome", ANSWER).stdout)

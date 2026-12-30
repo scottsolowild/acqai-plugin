@@ -23,8 +23,8 @@ With a task, after ready ends on exit 0, run the loop:
 
 - Shape the task into one question ACQ AI can answer with mechanics.
 - Show the person what is about to go out.
-- Send it with the `send` tool, read the answer, and refine it with a follow-up question or two in the same conversation, each one bringing in what the person's docs add.
-- Report what ACQ AI said and what you added, and sort the result: adopt, later, or drop.
+- Send it with the `send` tool, read the answer, and refine it with a follow-up question or two in the same conversation, each one bringing in what the person's docs add. Write each one as an invitation, and leave open which answer is best.
+- Report what ACQ AI said, what you added, and which detail shifted its answer, and sort the result: adopt, later, or drop.
 
 Flags in `$ARGUMENTS`:
 - `-y` / `--yes`: this flag is the yes for the whole run. Show the first question once, then send it and up to two follow-ups with `yes: true` on each send. Do not wait for another yes in chat. Do not ask "Send it?" or "Reply yes." When the loop ends, write every Adopt change into the files now (including a new offer or page when the task calls for one), record the outcome, and stop. Do not ask which pile to keep or whether to edit.
