@@ -179,7 +179,7 @@ class Continue(CliCase):
         r = self.run_cli("send", "And the second point?", "--continue", ANSWER,
                          "--dry-run")
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("NOT ready: Mozi chat 18711427… is from the older app", r.stdout)
+        self.assertIn("NOT ready: ACQ AI chat 18711427… is from the older app", r.stdout)
         self.assertIn(" login-legacy continues this chat", r.stdout)
 
     def test_the_answer_can_be_named_by_its_path(self):
@@ -484,6 +484,44 @@ class CutShort(CliCase):
         self.assertIn("Price it at $4,500 and", reply)
         self.assertIn("Cut short here", reply)
 
+
+class Login(CliCase):
+    """`login` opens the window only when there is something to sign in for.
+    The window is replaced and counted, so nothing here opens a browser."""
+
+    def login(self, *args, saved=True, learned=True):
+        window, hop = mock.Mock(), mock.Mock(return_value=None)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ), \
+                mock.patch.object(acqai, "_under_venv", hop), \
+                mock.patch.object(mozilib, "save_config"), \
+                mock.patch.object(mozi_browser, "token_still_valid", return_value=saved), \
+                mock.patch.object(mozi_browser, "_route_learned", return_value=learned), \
+                mock.patch.object(mozi_browser, "login", window), \
+                contextlib.redirect_stderr(err):
+            code = acqai.main([*args])
+        self.assertEqual(code, 0, err.getvalue())
+        return window.call_count, [c.args[0] for c in hop.call_args_list], err.getvalue()
+
+    def test_a_saved_sign_in_that_holds_opens_nothing(self):
+        for mode in ("login", "login-legacy"):
+            opened, hops, err = self.login(mode)
+            self.assertEqual((opened, hops), (0, []))
+            self.assertIn("already signed in to ACQ AI", err)
+            self.assertIn(f"{mode} --force opens the window anyway", err)
+
+    def test_force_a_company_or_a_missing_half_opens_the_window(self):
+        for args, state in ((("login", "--force"), {}),
+                            (("login", "--company", "Acme"), {}),
+                            (("login",), {"saved": False}),
+                            (("login",), {"learned": False})):
+            opened, hops, err = self.login(*args, **state)
+            self.assertEqual(opened, 1, (args, state))
+            self.assertNotIn("already signed in", err)
+            # The child under the venv runs this check again, so it is told.
+            self.assertEqual(hops[0][:2], ["login", "--force"])
+
+
 class Ready(CliCase):
     """`ready` checks what a send needs, in order, and fixes what it can:
     setup, the sign-in window, then the route and the chat. Nothing here
@@ -553,7 +591,7 @@ class Ready(CliCase):
     def test_no_login_saved_opens_the_window(self):
         code, out, err, calls = self.ready()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual(calls["login"], [[]])
+        self.assertEqual(calls["login"], [["--force"]])
         self.assertEqual(calls["checked"], 0, "nothing to check before a login")
         self.assertIn("no login saved yet", err)
         self.assertIn("ready. Ask with", out)
@@ -564,7 +602,7 @@ class Ready(CliCase):
         code, out, err, calls = self.ready(session=gone)
         self.assertEqual(code, 0, out + err)
         self.assertEqual(calls["checked"], 1)
-        self.assertEqual(calls["login"], [[]])
+        self.assertEqual(calls["login"], [["--force"]])
         self.assertIn("sign-in page", err)
         self.assertIn("ready. Ask with", out)
 
@@ -573,7 +611,7 @@ class Ready(CliCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(calls["setup"], [["--company", "Acme"]])
         self.assertEqual(calls["hop"], [["ready", "--company", "Acme"]])
-        self.assertEqual(calls["login"], [["--company", "Acme"]])
+        self.assertEqual(calls["login"], [["--force", "--company", "Acme"]])
 
     def test_a_route_never_learned_is_the_stop(self):
         self.profile.write_text("{}", encoding="utf-8")
@@ -587,7 +625,7 @@ class Ready(CliCase):
         self.profile.write_text("{}", encoding="utf-8")
         code, out, err, calls = self.ready(chat=OLD_CHAT)
         self.assertEqual(code, 1, out + err)
-        self.assertIn("NOT ready: Mozi chat 18711427… is from the older app", err)
+        self.assertIn("NOT ready: ACQ AI chat 18711427… is from the older app", err)
         self.assertIn("--new starts a fresh thread", err)
         self.assertNotIn("ready. Ask with", out)
 

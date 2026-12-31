@@ -168,7 +168,7 @@ class OverStdio(unittest.TestCase):
         r = self.serve(INIT, call(1, "send", question="Which lane first?", yes=True))
         text = self.text(r[1])
         self.assertTrue(r[1]["result"]["isError"])
-        self.assertIn("no Mozi endpoint learned yet", text)
+        self.assertIn("no ACQ AI chat route learned yet", text)
         self.assertIn("acqai login", text)
         self.assertRegex(text, r"\[job \d{8}-\d{6}-[0-9a-f]{4}: exit 1\]$")
         (job,) = (self.state / "jobs").iterdir()
@@ -267,6 +267,10 @@ class Jobs(unittest.TestCase):
         result = self.tool("login", legacy=True, company="Acme")
         self.assertTrue(result["isError"])
         self.assertIn("args: login-legacy --company Acme", result["content"][0]["text"])
+
+    def test_a_message_that_names_force_has_a_field_for_it(self):
+        result = self.tool("login", force=True)
+        self.assertIn("args: login --force", result["content"][0]["text"])
 
     def test_a_long_job_is_picked_up_by_wait_and_runs_alone(self):
         os.environ["FAKE_DELAY"] = "2"

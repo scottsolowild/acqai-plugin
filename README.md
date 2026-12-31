@@ -220,7 +220,8 @@ python3 plugins/acqai/scripts/acqai.py answers --regroup --dry-run
 `ready` checks what a send needs and fixes what it can: `setup` when
 Playwright is missing, the sign-in window when the login is out, then the
 route and the chat the next send continues. `--dry-run` names the steps and
-runs nothing. `send` asks y/N before it sends. `-y` answers it. `--dry-run` shows what would
+runs nothing. `login` opens nothing while your saved sign-in still holds, and
+`login --force` opens the window anyway. `send` asks y/N before it sends. `-y` answers it. `--dry-run` shows what would
 go out and sends nothing, and it exits 1 when a line says NOT ready. `--new`
 starts a fresh conversation, and `--continue` goes back to the one an answer on
 file used. `--why` keeps a follow-up's reason above it in that file. `--paste`

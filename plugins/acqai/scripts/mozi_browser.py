@@ -2,41 +2,42 @@
 browser and send via an in-page fetch to the discovered chat route.
 
 Supports both apps (MOZI_BASE picks which login opens):
-  Portal  portal.acquisition.com/advisor  Aegis; sandbar chat + chat-stream
-  Legacy  ai.acquisition.com/chat         Clerk; /api/chat
+  Portal  portal.acquisition.com/advisor  Aegis, sandbar chat + chat-stream
+  Legacy  ai.acquisition.com/chat         Clerk, /api/chat
 
 Why this beats the raw HTTP seam: the browser holds the live session and
 refreshes it itself, so there is nothing to capture and no clock to race.
 The send runs as a same-origin fetch inside the page, so its cookies are the
-browser's own. One login persists in a local profile (both hosts can share it;
-cookies are domain-scoped).
+browser's own. One login persists in a local profile (both hosts can share it,
+since cookies are domain-scoped).
 
   login            headed browser to sign in once (persists the session
-                   in the profile and as decrypted storage-state JSON); the
+                   in the profile and as decrypted storage-state JSON). The
                    member's first message there teaches the chat route,
-                   again when the route on file is on the other app;
-                   email OTP on the sign-in form (Google is skipped when their
-                   OAuth client is deleted); clicks MOZI_COMPANY on Clerk's
+                   again when the route on file is on the other app. Email
+                   OTP on the sign-in form (Google is skipped when their
+                   OAuth client is deleted). Clicks MOZI_COMPANY on Clerk's
                    org picker or the portal's workspace picker, or leaves the
-                   click to the member; Enter saves at any time
+                   click to the member. Enter saves at any time
   require_session  headless chat-page check on the same Chromium binary as
-                   login (not chrome-headless-shell); ask uses this before
-                   Claude; also clicks the company when Clerk lands on /choose
-                   or the portal asks which workspace
+                   login (not chrome-headless-shell). `ask` uses this before
+                   Claude. The check also clicks the company when Clerk lands
+                   on /choose or the portal asks which workspace
   send(question)   launch, wait for the chat box, in-page fetch, return the
-                   answer; keeps a chat id, with the app that made it, so a
+                   answer. Keeps a chat id, with the app that made it, so a
                    dialogue can continue in the same conversation
 
 Runs on the member's own machine, where the browser has normal network. The
 setup step (mozilib.SETUP_CMD) installs Playwright and its Chromium into a
 dedicated venv, and the wrapper uses that venv's python. The fence is
-unchanged: a send still needs MOZI_SEND_OK; the browser removes the token pain,
-not the consent. The state dir, the command
+unchanged, so a send still needs MOZI_SEND_OK. The browser does the token
+work, and the member gives the consent. The state dir, the command
 name in messages, and the company come from the environment (mozilib.STATE_DIR,
 mozilib.CMD, MOZI_COMPANY), so this file ships as a public give unchanged.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -53,8 +54,8 @@ PROFILE_DIR = mozilib.STATE_DIR / "browser-profile"
 # login also dumps this JSON beside the profile and headless loads it.
 STATE_FILE = PROFILE_DIR.parent / "storage-state.json"
 # Clerk's /sign-in/choose lists every org the member belongs to. Mozi chats
-# are scoped to one; the wrong pick (or "All Companies" after a later UI
-# change) answers against the wrong context. MOZI_COMPANY names the one to
+# are scoped to one. With the wrong pick (or "All Companies" after a later
+# UI change), Mozi answers against the wrong context. MOZI_COMPANY names the one to
 # click (the caller exports it, or setup saves it). With no name, the member
 # clicks it in the window, and the headless paths say so.
 DEFAULT_COMPANY = ""
@@ -99,6 +100,14 @@ async ({url, body}) => {
   return {status: r.status, text: await r.text()};
 }
 """
+
+
+def login_again() -> str:
+    """The login that opens the window whatever the saved token says. Every
+    hint that sends someone back to sign in names it, since a hint fires once
+    the live session failed, and a saved token can outlive the session it
+    names (the server ends it, or the workspace was never picked)."""
+    return f"{mozilib.CMD} login --force"
 
 
 class BrowserNotReady(mozilib.MoziError):
@@ -187,6 +196,80 @@ def _auth_signed_in(ctx) -> bool:
 _clerk_signed_in = _auth_signed_in
 
 
+def _on_acquisition(cookie: dict) -> bool:
+    domain = str(cookie.get("domain") or "").lstrip(".").lower()
+    return domain == "acquisition.com" or domain.endswith(".acquisition.com")
+
+
+def _cookie_expiry(cookie: dict) -> float | None:
+    """Unix expiry, or None for a session cookie and anything unreadable.
+
+    Playwright stores a session cookie as expires <= 0. That cookie dies
+    with the browser, so a saved file cannot say it is still good.
+    """
+    exp = cookie.get("expires")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)) or exp <= 0:
+        return None
+    return float(exp)
+
+
+def _jwt_exp(value: str) -> int | None:
+    parts = value.split(".")
+    if len(parts) < 2:
+        return None
+    payload = parts[1] + "=" * (-len(parts[1]) % 4)
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        return int(claims["exp"])
+    except Exception:
+        return None
+
+
+def token_still_valid(now: float | None = None) -> bool:
+    """True when storage-state holds a live session token for this app.
+
+    Portal (Aegis): `__Secure-aegis-external.session_token` whose cookie
+    expiry is still ahead. The value is opaque, so the cookie expiry is the
+    clock. Legacy (Clerk): a `__session` JWT whose exp is still ahead, and
+    a `__client_uat` other than the signed-out 0. The cookie wrapper is not
+    the clock there. Clerk's JWT dies in about a minute and the wrapper
+    lives for months, and a zero `__client_uat` is a session that never
+    finished. The login command uses this to skip the window. `login()` itself
+    does not, so a live check that found the session dead can still open
+    the window.
+    """
+    now = time.time() if now is None else now
+    cookies = [c for c in _state_cookies()
+               if isinstance(c, dict) and _on_acquisition(c)]
+    if mozilib.is_portal():
+        for cookie in cookies:
+            name = str(cookie.get("name") or "")
+            val = str(cookie.get("value") or "").strip()
+            if not val:
+                continue
+            if name != mozilib._AEGIS_TOKEN and not name.endswith(
+                    "aegis-external.session_token"):
+                continue
+            exp = _cookie_expiry(cookie)
+            if exp is not None and exp > now:
+                return True
+        return False
+    uat = False
+    session = False
+    for cookie in cookies:
+        name = str(cookie.get("name") or "")
+        val = str(cookie.get("value") or "").strip()
+        if not val:
+            continue
+        if name.startswith("__client_uat") and val != "0":
+            uat = True
+        if name.startswith("__session"):
+            exp = _jwt_exp(val)
+            if exp is not None and exp > now:
+                session = True
+    return uat and session
+
+
 def _close(ctx, *, save: bool = False) -> None:
     if save:
         _save_storage_state(ctx)
@@ -206,7 +289,7 @@ def _context(playwright, *, headless: bool):
     # Headed login keeps extensions so a one-time Google fill still works.
     if headless:
         kwargs["args"] = list(_HEADLESS_ARGS)
-    exe = os.environ.get("MOZI_CHROMIUM")  # optional override; default finds it
+    exe = os.environ.get("MOZI_CHROMIUM")  # optional override, or the default finds it
     if exe:
         kwargs["executable_path"] = exe
     try:
@@ -216,8 +299,8 @@ def _context(playwright, *, headless: bool):
         msg = str(err).lower()
         if "already in use" in msg or "existing browser session" in msg:
             raise BrowserNotReady(
-                "the ACQ AI browser profile is already open; close that "
-                f"Chromium window, then run {mozilib.CMD} login again"
+                "the ACQ AI browser profile is already open. Close that "
+                f"Chromium window, then run {login_again()} again"
             ) from err
         raise
     if headless:
@@ -236,7 +319,7 @@ def _import_playwright():
 
 
 def _scopes(page):
-    """The page plus any iframes. Clerk's org picker often lives in a frame
+    """The page plus any iframes. Clerk's org picker can live in a frame
     on accounts.acquisition.com while the top URL stays /sign-in."""
     out = [page]
     frames = getattr(page, "frames", None)
@@ -276,7 +359,7 @@ def _chat_url(url: str) -> bool:
 
 
 # Clerk/ACQ interstitial between Google and /chat. A /chat URL with this copy
-# still up is not a session: login used to save and close on it.
+# still up is not a session. Before this check, login saved and closed on it.
 _UPGRADE_RX = re.compile(
     r"we['’]?re upgrading how you sign in|upgrading how you sign in",
     re.I,
@@ -411,7 +494,7 @@ def dismiss_upgrade(page) -> bool:
         return False
     if _google_button_shown(page):
         return False
-    print("acqai: sign-in upgrade page; clicking through…",
+    print("acqai: sign-in upgrade page, clicking through…",
           file=sys.stderr, flush=True)
     for scope in _scopes(page):
         for role in ("button", "link"):
@@ -427,10 +510,11 @@ def dismiss_upgrade(page) -> bool:
     return False
 
 
-# The portal's workspace gate. A session with no workspace picked draws
-# "Choose a workspace" at /advisor, one button per workspace, and every
-# /api/sandbar call answers 403 ("ACQ AI and Command Center access is not
-# active.") until one is picked. The URL stays /advisor the whole time.
+# The portal's workspace gate. For a session with no workspace picked, the
+# portal draws "Choose a workspace" at /advisor, one button per workspace,
+# and answers every /api/sandbar call with 403 ("ACQ AI and Command Center
+# access is not active.") until one is picked. The URL stays /advisor the
+# whole time.
 _WORKSPACE_BTN = "button[data-aegis-org-id]"
 
 
@@ -455,7 +539,7 @@ def _logged_in(page) -> bool:
     """On the chat page, past Clerk sign-in, the org or workspace picker, and
     the upgrade page.
 
-    Clerk often keeps accounts.acquisition.com in an iframe after the top
+    Clerk can keep accounts.acquisition.com in an iframe after the top
     URL has already moved to /chat. A top-URL-only check then reports
     success, login closes, and the org was never picked. The upgrade
     interstitial can sit on /chat the same way, and the portal's workspace
@@ -567,8 +651,8 @@ def _on_org_choose(page, company: str | None = None) -> bool:
     """Clerk's organization picker after email OTP (or Microsoft), or the
     portal's workspace picker.
 
-    Looks at every frame: the picker is often an iframe, and the path is
-    not always `/sign-in/choose`. Visible company text counts too.
+    Looks at every frame, since the picker can be an iframe, and the path
+    can differ from `/sign-in/choose`. Visible company text counts too.
     """
     name = (company or company_name()).strip()
     if _workspace_picker_shown(page):
@@ -632,7 +716,7 @@ def select_company(page, company: str | None = None) -> bool:
     """Click the named org on Clerk's choose page. True when a click landed.
 
     Searches iframes. Clerk renders each org as a button, option, or labeled
-    row; we try role first, then exact text.
+    row. We try role first, then exact text.
     """
     name = (company or company_name()).strip()
     if not name:
@@ -751,14 +835,14 @@ def login(*, company: str | None = None, wait_s: int = 600) -> None:
                     forced = True
                     break
                 if not picked:
-                    # Click may have fired but navigation is slow; keep
-                    # polling rather than re-clicking forever.
+                    # Click may have fired but navigation is slow, so
+                    # keep polling rather than re-clicking here on every pass.
                     picked = select_company(page, name) or picked
                 now = time.monotonic()
                 if now - last_status >= 15:
                     here = (page.url or "").strip() or "unknown url"
                     if _upgrade_shown(page):
-                        here += "; sign-in upgrade page"
+                        here += ", sign-in upgrade page"
                     elif _logged_in(page) and not _auth_signed_in(ctx):
                         here += ", and the sign-in is still finishing"
                     enter = " Press Enter here to save." if _at_a_terminal() else ""
@@ -767,7 +851,7 @@ def login(*, company: str | None = None, wait_s: int = 600) -> None:
                     last_status = now
                 # A Playwright call, as in _wait_for_route, so the route
                 # listener runs during the pause too. A page that closed
-                # falls back to a sleep; the next pass picks a live one.
+                # falls back to a sleep, and the next pass picks a live one.
                 try:
                     page.wait_for_timeout(500)
                 except Exception:
@@ -802,11 +886,11 @@ def login(*, company: str | None = None, wait_s: int = 600) -> None:
             time.sleep(1)
         _close(ctx, save=save)
     print("logged in, session saved." if save else
-          "still on the sign-in page; run login again once signed in.",
+          "still on the sign-in page. Run login again once signed in.",
           flush=True)
     if not save:
         raise BrowserNotReady(
-            f"login finished still on the sign-in page; run {mozilib.CMD} login")
+            f"login finished still on the sign-in page. Run {login_again()}")
 
 
 def _route_learned() -> bool:
@@ -859,7 +943,7 @@ def _wait_for_route(ctx, page, wait_s: int = 300) -> None:
             page = _active_page(ctx, None)
             if page is None:
                 break
-    print(f"acqai: no message seen; run {mozilib.CMD} login again, or "
+    print(f"acqai: no message seen. Run {login_again()} again, or "
           f"{mozilib.CMD} discover --from-curl <file>.", flush=True)
 
 
@@ -871,7 +955,7 @@ def require_session(*, timeout: int = 15) -> None:
     picker with a still-valid session, this clicks MOZI_COMPANY rather than
     treating it as logged out. Raises BrowserNotReady when the profile is on
     the sign-in page, or when Playwright cannot open it (a locked profile
-    from an open login window is the usual case).
+    from an open login window is one cause).
     """
     sync_playwright = _import_playwright()
     print("acqai: checking the ACQ AI sign-in…", file=sys.stderr, flush=True)
@@ -892,20 +976,20 @@ def require_session(*, timeout: int = 15) -> None:
         raise
     except Exception as err:
         raise BrowserNotReady(
-            f"could not open the ACQ AI browser profile ({err}); "
-            f"close any open login window, or run {mozilib.CMD} login"
+            f"could not open the ACQ AI browser profile ({err}). "
+            f"Close any open login window, or run {login_again()}"
         ) from err
     if not ok:
         where = f" (landed on {here})" if here else ""
         google = ""
         low = (here or "").lower()
         if "accounts.google.com" in low or "deleted_client" in low:
-            google = ("; Google sign-in failed (OAuth client deleted). "
+            google = (". Google sign-in failed (OAuth client deleted). "
                       "Sign in with the emailed code")
         company = ("" if company_name() else
-                   "; if Mozi asked which company, set MOZI_COMPANY")
+                   ". If ACQ AI asked which company, set MOZI_COMPANY")
         raise BrowserNotReady(
-            f"the browser profile is not logged in; run {mozilib.CMD} login"
+            f"the browser profile is not logged in. Run {login_again()}"
             + google + company + where)
     print("acqai: signed in to ACQ AI.", file=sys.stderr, flush=True)
 
@@ -916,7 +1000,7 @@ def _refused(status: int, what: str, text: str) -> mozilib.MoziError:
     msg = f"{status} from {what}" + (f": {why}" if why else "")
     if status in (401, 403, 429):
         return mozilib.MoziBlocked(
-            f"{msg}; run {mozilib.CMD} login to sign in and pick the company "
+            f"{msg}. Run {login_again()} to sign in and pick the company "
             "again")
     return mozilib.MoziError(msg)
 
@@ -933,8 +1017,8 @@ def send(question: str, *, chat_id: str | None = None,
     cfg = mozilib.endpoint()
     if not cfg or not cfg.get("url"):
         raise mozilib.MoziError(
-            f"no Mozi endpoint learned yet; send one message in the window "
-            f"{mozilib.CMD} login opens, or run: {mozilib.CMD} discover "
+            f"no ACQ AI chat route learned yet. Send one message in the window "
+            f"{login_again()} opens, or run: {mozilib.CMD} discover "
             "--from-curl <a Copy-as-cURL of a real send>")
     cid = mozilib.chat_for_route(
         chat_id if chat_id is not None else mozilib.load_chat_id(), cfg)
@@ -953,11 +1037,11 @@ def send(question: str, *, chat_id: str | None = None,
             _close(ctx, save=False)
             if picker:
                 raise BrowserNotReady(
-                    "ACQ AI is asking which workspace to use; set MOZI_COMPANY "
+                    "ACQ AI is asking which workspace to use. Set MOZI_COMPANY "
                     "to the name its list shows, or run "
-                    f"{mozilib.CMD} login and click it")
+                    f"{login_again()} and click it")
             raise BrowserNotReady(
-                f"the browser profile is not logged in; run {mozilib.CMD} login")
+                f"the browser profile is not logged in. Run {login_again()}")
         if not cid and mozilib.is_sandbar(cfg):
             create = mozilib.create_url(cfg)
             if not create:

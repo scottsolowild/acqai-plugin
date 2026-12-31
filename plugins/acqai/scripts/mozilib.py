@@ -1,7 +1,7 @@
 """The Mozi (ACQ AI) send seam: ask Hormozi's business AI one question and
 read its answer, through a paced, consent-gated, personal-use channel.
 
-Two apps are supported (one learned route at a time):
+This seam supports two apps (one learned route at a time):
 
   Portal (default)  https://portal.acquisition.com  UI /advisor
                     Aegis cookies; POST /api/sandbar/chat then chat-stream
@@ -17,7 +17,7 @@ route again, so endpoint.json follows the app you signed into.
 A chat belongs to the app that made it, and the portal answers 404 for the
 messages of a chat the older app made. So the saved chat names its app,
 as <id>@<host> (chat_ref), and a send posts it only to a route on that
-host. Anything else stops before the first request (chat_mismatch).
+host. A send of it anywhere else stops before the first request (chat_mismatch).
 
 Mozi offers no public API and no MCP (confirmed in the ACQ community). The
 reachable path is each app's own internal HTTP endpoint, called with a
@@ -26,12 +26,12 @@ skoollib both work.
 
 AUTH IS THE WHOLE COOKIE HEADER (MOZI_TOKEN). Portal:
 `__Secure-aegis-external.session_token` + `session_data`. Legacy: Clerk
-`__session`. Prefer the browser transport: it refreshes the session itself.
+`__session`. Prefer the browser transport, since it refreshes the session itself.
 
 WHY THIS IS FENCED HARDER THAN THE READERS. Every other channel only reads.
 This one writes into a paid third-party account through an undocumented route,
 which can break Mozi's terms of service (the community's own HTTP-tips post
-flags exactly this). So it is personal-use only, one request at a time, heavily
+flags this). So it is personal-use only, one request at a time, heavily
 paced, and it never sends without a per-run consent flag. It touches Mozi's own
 chat only, never the Skool community (that stays skoollib's job).
 
@@ -42,7 +42,7 @@ Secrets, both the member's own browser session, never committed:
 The chat route and payload shape, learned by `discover` from a Copy-as-cURL of
 a real send, land in endpoint.json under STATE_DIR (ACQAI_STATE_DIR, or
 ~/.config/acqai). The saved chat sits beside it in chat-id. No secret is ever
-written there; the cookie stays in the environment.
+written there. The cookie stays in the environment.
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ from pathlib import Path
 
 # The learned route, the chat id, the saved company, and the browser profile.
 # A caller sets ACQAI_STATE_DIR before it imports this file. Unset, they sit
-# in the member's home, so an update to the scripts never takes a login with it.
+# in the member's home, so an update to the scripts leaves the login in place.
 STATE_DIR = Path(os.environ.get("ACQAI_STATE_DIR", "").strip()
                  or "~/.config/acqai").expanduser()
 ENDPOINT_FILE = STATE_DIR / "endpoint.json"
@@ -104,11 +104,11 @@ class MoziChatElsewhere(MoziError):
 
 class MoziCutShort(MoziError):
     """The stream sent part of a reply, then an error or no closing event.
-    The send fails, and the reply text it did send rides on `partial`, so a
+    The send fails, and `partial` holds the reply text the stream did send, so a
     caller can keep it on the record. `reason` is one sentence."""
 
     def __init__(self, reason: str, partial: str) -> None:
-        super().__init__(f"Mozi's reply stopped partway. {reason}")
+        super().__init__(f"ACQ AI's reply stopped partway. {reason}")
         self.reason = reason
         self.partial = partial
 
@@ -119,7 +119,7 @@ class MoziCutShort(MoziError):
 
 def load_chat_id() -> str | None:
     """The saved Mozi chat as <id>@<host> (chat_ref), if any. Env wins so a
-    nested send inside an ask can inherit without racing the file; otherwise
+    nested send inside an ask can inherit without racing the file. Otherwise
     the file under STATE_DIR carries the thread across separate runs. An id
     saved before chats named their app comes back bare, and a send stops on
     it rather than guess (chat_mismatch)."""
@@ -196,7 +196,7 @@ def split_chat(saved: str | None) -> tuple[str, str | None]:
 
 
 def app_name(host: str | None) -> str:
-    """How a message names an app: the portal, the older app, or its host."""
+    """How a message names an app, as the portal, the older app, or its host."""
     if host and host == app_host(PORTAL_BASE):
         return "the portal"
     if host and host == app_host(LEGACY_BASE):
@@ -234,14 +234,14 @@ def chat_mismatch(saved: str | None, cfg: dict | None = None) -> str:
     fresh = f"--new starts a fresh thread on {app_name(route)}"
     if not host:
         older, portal = app_host(LEGACY_BASE), app_host(PORTAL_BASE)
-        return (f"Mozi chat {short} names no app, so nothing goes to Mozi. A "
+        return (f"ACQ AI chat {short} names no app, so nothing goes out. A "
                 "chat continues only on the app that made it, and a saved "
                 f"chat names that app after an @, as in <id>@{older} for the "
                 f"older app or <id>@{portal} for the portal. {fresh}, where "
                 "the route posts.")
-    return (f"Mozi chat {short} is from {app_name(host)} ({host}), and the "
+    return (f"ACQ AI chat {short} is from {app_name(host)} ({host}), and the "
             f"route posts to {app_name(route)} ({route}). A chat continues "
-            f"only on the app that made it, so nothing goes to Mozi. {fresh}. "
+            f"only on the app that made it, so nothing goes out. {fresh}. "
             f"{_login_for(host)} continues this chat on {app_name(host)}.")
 
 
@@ -351,8 +351,8 @@ def has_session_cookie(header: str | None = None) -> bool:
 # --- token freshness: decode the __session JWT exp, warn when stale -----------
 def session_expiry() -> int | None:
     """Seconds until the captured Clerk __session JWT expires (negative if
-    already expired), or None when absent / unreadable / Aegis-only. Clerk
-    tokens live ~60s; Aegis has no readable exp here, so the browser path is
+    already expired), or None when absent, unreadable, or Aegis-only. Clerk
+    tokens live ~60s. Aegis has no readable exp here, so the browser path is
     the safe default on portal."""
     header = cookie_header()
     m = re.search(r"__session(?:_[A-Za-z0-9]+)?=([^;]+)", header)
@@ -371,14 +371,14 @@ def session_expiry() -> int | None:
 
 def _pace() -> None:
     """One request at a time, a long jittered gap. A send channel to a paid
-    service earns a slower floor than the reader (default 12-30s)."""
+    service earns a slower floor than the reader (default 12–30s)."""
     global _last_request
     lo = _int_env("MOZI_MIN_DELAY", 12, 8, 120)
     hi = max(lo, _int_env("MOZI_MAX_DELAY", 30, 8, 300))
     if _last_request:
         wait = random.uniform(lo, hi) - (time.monotonic() - _last_request)
         if wait > 0:
-            print(f"acqai: pacing {wait:.0f}s before Mozi send…",
+            print(f"acqai: pacing {wait:.0f}s before the send…",
                   file=sys.stderr, flush=True)
             time.sleep(wait)
     _last_request = time.monotonic()
@@ -401,7 +401,7 @@ def _request(method: str, url: str, *, body: bytes | None = None,
                "Origin": base(),
                "Referer": referer or chat_page_url(),
                "Accept": "text/event-stream, application/json, text/plain"}
-    # Legacy /api/chat checks x-ui-nonce mirroring acq_ui_nonce; portal does not.
+    # Legacy /api/chat checks x-ui-nonce mirroring acq_ui_nonce. Portal does not.
     nonce = re.search(r"acq_ui_nonce=([^;]+)", header)
     if nonce:
         headers["x-ui-nonce"] = nonce.group(1)
@@ -419,7 +419,7 @@ def _request(method: str, url: str, *, body: bytes | None = None,
             why = ""
         why = f": {why}" if why else ""
         if err.code in (401, 403, 429):
-            raise MoziBlocked(f"{err.code} from mozi on {url}{why}") from err
+            raise MoziBlocked(f"{err.code} from ACQ AI on {url}{why}") from err
         raise MoziError(f"{err.code} on {url}{why}") from err
     except Exception as err:
         raise MoziError(f"{err} on {url}") from err
@@ -549,7 +549,7 @@ def build_body(question: str, chat_id: str | None = None) -> tuple[object, str |
     if tmpl is not None and slot:
         body = _set_message(tmpl, slot, question, chat_id=chat_id)
     elif tmpl is not None:
-        raise MoziError('the captured body has no detected message slot; add '
+        raise MoziError('the captured body has no detected message slot, so add '
                         f'"message_slot" to {ENDPOINT_FILE} by hand')
     else:
         body = {"message": question}
@@ -642,7 +642,7 @@ def _with_create_url(cfg: dict) -> dict:
 def parse_curl(text: str) -> dict:
     """Learn the chat endpoint from a Copy-as-cURL blob: url, method, JSON body
     template, and where the message slots in. The cookie is read but never
-    stored (it's the live secret; it belongs in MOZI_TOKEN)."""
+    stored (it's the live secret, and it belongs in MOZI_TOKEN)."""
     # URL: the first http(s) token, quoted or bare (--url FORM included).
     m = re.search(r"""curl\s+(?:-[A-Za-z-]+\s+)*['"]?(https?://[^'"\s]+)""", text)
     if not m:
@@ -687,7 +687,7 @@ def learn_from_request(url: str, method: str, post_data: "str | None") -> "dict 
     copy. A GET, another path, or a body with no message slot is None.
 
     Accepts legacy /api/chat and portal /api/sandbar/chat-stream. Skips
-    /api/sandbar/chat (create-only; no message slot)."""
+    /api/sandbar/chat (create-only, with no message slot)."""
     if (method or "").upper() != "POST" or not post_data:
         return None
     clean = (url or "").split("?", 1)[0]
@@ -772,7 +772,7 @@ def _closes(event: dict) -> bool:
 
 def _closed_on_error(event: dict) -> bool:
     """True when a closing event ends the reply on an error, the way the
-    portal's reader resolves it: its finish reason, else the error types,
+    portal's reader resolves it, from its finish reason, else the error types,
     or an error event that says what went wrong."""
     reason = event.get("finishReason")
     if not (isinstance(reason, str) and reason in _FINISH_REASONS):
@@ -797,7 +797,7 @@ def _error_sentence(event: dict) -> str:
 
 
 def _content_text(value: object) -> str:
-    """Text from a message's content or parts: a string, a text object, or a
+    """Text from a message's content or parts, whether a string, a text object, or a
     list of text parts."""
     if isinstance(value, str):
         return value
@@ -830,10 +830,10 @@ def _no_reply(events: list[dict]) -> str:
     for event in events:
         why = _error_reason(event) if event.get("type") == "error" else ""
         if why:
-            return "Mozi's stream carried an error and no reply: " + why
+            return "ACQ AI's stream carried an error and no reply: " + why
     kinds = dict.fromkeys(e["type"] for e in events
                           if isinstance(e.get("type"), str))
-    return ("Mozi's stream carried no reply text, only these events: "
+    return ("ACQ AI's stream carried no reply text, only these events: "
             + ", ".join(kinds))
 
 
@@ -844,7 +844,7 @@ def _typed_answer(events: list[dict]) -> str:
     the closing event's own text is the reply. The read raises when the
     reply closes on an error, when no closing event came, and when there is
     no reply text. Returning the part would let the send exit 0 and file it
-    as the whole answer, so a part rides on MoziCutShort and the log keeps
+    as the whole answer, so MoziCutShort carries the part and the log keeps
     it."""
     parts: list[str] = []
     for n, event in enumerate(events):
@@ -856,7 +856,7 @@ def _typed_answer(events: list[dict]) -> str:
             if answer:
                 raise MoziCutShort(_error_sentence(event), answer)
             why = _error_reason(event)
-            raise MoziError("Mozi's stream carried an error and no reply: "
+            raise MoziError("ACQ AI's stream carried an error and no reply: "
                             + why if why else _no_reply(events[:n + 1]))
         if answer:
             return answer
@@ -871,7 +871,7 @@ def _typed_answer(events: list[dict]) -> str:
     raise MoziError(_no_reply(events))
 
 
-# One line of an AI SDK data stream, the older app's: a one-character type, a
+# One line of the older app's AI SDK data stream is a one-character type, a
 # colon, then a JSON value. Type 0 is reply text and type 3 an error.
 _DATA_PART = re.compile(r"^([0-9a-z]):(.+)$")
 
@@ -901,7 +901,7 @@ def _data_stream_answer(text: str) -> str | None:
         answer = "".join(parts).strip()
         if answer:
             raise MoziCutShort(_sent_error(why), answer)
-        raise MoziError("Mozi's stream carried an error and no reply: "
+        raise MoziError("ACQ AI's stream carried an error and no reply: "
                         + (why or "the error part gave no reason"))
     return "".join(parts).strip() if seen else None
 
@@ -981,18 +981,18 @@ def ask(question: str, *, chat_id: str | None = None,
     never guesses a route, and never posts a chat from another app."""
     if not send_allowed():
         raise MoziConsent(
-            "a Mozi send writes to your paid account through an undocumented "
-            "route; set MOZI_SEND_OK=1 for this run to allow it")
+            "a send to ACQ AI writes to your paid account through an undocumented "
+            "route. Set MOZI_SEND_OK=1 for this run to allow it")
     cfg = endpoint()
     if not cfg or not cfg.get("url"):
         raise MoziError(
-            f"no Mozi endpoint learned yet ({ENDPOINT_FILE}). Send one message "
+            f"no ACQ AI chat route learned yet ({ENDPOINT_FILE}). Send one message "
             f"in the window {CMD} login opens, or capture a Copy-as-cURL of a "
             f"real send and run: {CMD} discover --from-curl <file>")
     exp = session_expiry()
     if exp is not None and exp < 5:
         raise MoziBlocked(
-            f"the captured __session looks expired ({exp}s left); Clerk tokens "
+            f"the captured __session looks expired ({exp}s left). Clerk tokens "
             "live ~60s, so grab a fresh cookie right before the ask (or use the "
             "browser transport, which never races the token)")
     cid = chat_for_route(chat_id if chat_id is not None else load_chat_id(),
@@ -1007,17 +1007,17 @@ def ask(question: str, *, chat_id: str | None = None,
         print(f"acqai: new portal chat {used[:8]}…",
               file=sys.stderr, flush=True)
     elif cid:
-        print(f"acqai: continuing Mozi chat {cid[:8]}…",
+        print(f"acqai: continuing ACQ AI chat {cid[:8]}…",
               file=sys.stderr, flush=True)
     else:
-        print("acqai: new Mozi chat…", file=sys.stderr, flush=True)
+        print("acqai: new ACQ AI chat…", file=sys.stderr, flush=True)
     company = company_id_from_endpoint(cfg)
     referer = chat_page_url(chat_id=used or cid, company_id=company)
-    print("acqai: posting to Mozi…", file=sys.stderr, flush=True)
+    print("acqai: posting to ACQ AI…", file=sys.stderr, flush=True)
     _status, raw = _request(cfg.get("method", "POST"), cfg["url"],
                             body=json.dumps(payload).encode("utf-8"),
                             timeout=timeout, referer=referer)
-    print("acqai: Mozi answered.", file=sys.stderr, flush=True)
+    print("acqai: ACQ AI answered.", file=sys.stderr, flush=True)
     chat = chat_ref(used, cfg["url"])
     save_chat_id(chat)
     return extract_answer(raw, cfg), chat

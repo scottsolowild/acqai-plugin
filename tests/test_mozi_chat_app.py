@@ -122,11 +122,11 @@ class TheChatNamesItsApp(ChatCase):
 class TheStop(ChatCase):
     def test_a_chat_from_the_older_app_stops_on_the_portal(self):
         why = mozilib.chat_mismatch(OLD_CHAT, PORTAL_CFG)
-        self.assertIn("Mozi chat 18711427… is from the older app "
+        self.assertIn("ACQ AI chat 18711427… is from the older app "
                       "(ai.acquisition.com)", why)
         self.assertIn("the route posts to the portal (portal.acquisition.com)",
                       why)
-        self.assertIn("nothing goes to Mozi", why)
+        self.assertIn("nothing goes out", why)
         self.assertIn("--new starts a fresh thread on the portal", why)
         self.assertIn("acqai login-legacy continues this chat on the "
                       "older app", why)
@@ -141,7 +141,7 @@ class TheStop(ChatCase):
     def test_an_id_that_names_no_app_stops_on_either_app(self):
         for cfg in (PORTAL_CFG, LEGACY_CFG):
             why = mozilib.chat_mismatch(OLD_ID, cfg)
-            self.assertIn("names no app, so nothing goes to Mozi", why)
+            self.assertIn("names no app, so nothing goes out", why)
             self.assertIn("<id>@ai.acquisition.com", why)
             self.assertIn("--new starts a fresh thread", why)
 

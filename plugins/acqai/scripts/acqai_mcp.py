@@ -123,11 +123,13 @@ TOOLS = [
             "code, clicks their company if a list shows, and sends one short "
             "message there, which teaches the chat route. The window closes "
             "once it has both. The call returns while the window waits, so "
-            "call wait with the job until it ends."),
+            "call wait with the job until it ends. While a saved sign-in "
+            "still holds, it says so and opens nothing, unless force is true."),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "legacy": dict(_BOOL, description="Sign into the older ai.acquisition.com app."),
+                "force": dict(_BOOL, description="Open the window though a saved sign-in still holds, as when a message says login --force."),
                 "company": dict(_STR, description="The company to click on the sign-in list."),
             },
         },
@@ -501,6 +503,8 @@ def tool_ready(args: dict) -> tuple:
 def tool_login(args: dict) -> tuple:
     company = _text(args, "company")
     argv = ["login-legacy" if _get(args, "legacy", bool) else "login"]
+    if _get(args, "force", bool):
+        argv.append("--force")
     return _start_and_wait(argv + (["--company", company] if company else []))
 
 
