@@ -20,6 +20,12 @@ submit ([platform.claude.com/plugins/submit](https://platform.claude.com/plugins
 after approval their CI bumps the pin when this repo moves. `./release.sh`
 shows what the next release would be.
 
+## [0.10.1] - 2026-12-31
+
+### Fixed
+- Run /acq on its full instructions, and end a sign-in that could hang (d001591)
+  In some sessions, /acq loaded a shorter command file of the same name, so Claude ran without the rest of its instructions. That file is gone, and /acq loads the skill. A sign-in with no terminal could also wait forever once its ten minutes were up, and now it looks once more and ends.
+
 ## [0.10.0] - 2026-12-30
 
 ### Added
