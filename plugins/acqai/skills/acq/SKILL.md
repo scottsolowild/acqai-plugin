@@ -28,7 +28,7 @@ and leave open which one is best.
 ## The tools
 
 - **Call the tools, not the shell.** In Cowork the shell runs in a VM with no screen for the sign-in window and no route to ACQ AI, so `acqai.py` run from there fails. When the `acqai` tools are missing, the plugin's connector did not start: say so and stop. In Cowork, the fix is the Claude desktop app, open on the computer that holds the sign-in, and then the plugin's Connectors tab there (Customize → Plugins → acqai). In Claude Code, it is `/mcp`. In a Claude Code terminal session only, the same commands also run from the shell: `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/acqai.py" <command>`.
-- **Command names.** A result that names `acqai <command>` names the tool of that name. `acqai setup` is the first step `ready` runs. `acqai discover` is the by-hand step in the README, for a terminal.
+- **Command names.** A result that names `acqai <command>` names the tool of that name, and `acqai login --force` is `login` with `force: true`. `acqai setup` is the first step `ready` runs. `acqai discover` is the by-hand step in the README, for a terminal.
 - **Jobs.** `ready`, `login`, and a live `send` can outlast one call. When a result says the job is still running, call `wait` with that job until it ends on an exit code.
 
 ## Get ready

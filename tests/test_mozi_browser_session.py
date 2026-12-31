@@ -5,8 +5,10 @@ it imports only the transport pair.
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -555,6 +557,8 @@ class RequireSession(unittest.TestCase):
             with self.assertRaises(mozi_browser.BrowserNotReady) as caught:
                 mozi_browser.require_session(timeout=1)
         self.assertIn("not logged in", str(caught.exception))
+        self.assertIn("login --force", str(caught.exception),
+                      "a dead session names the login that opens the window")
         self.assertIn("accounts.acquisition.com/sign-in", str(caught.exception))
         ctx.close.assert_called()
 
@@ -594,3 +598,101 @@ class RequireSession(unittest.TestCase):
             mozi_browser.require_session(timeout=1)
         ensure_m.assert_called()
         ctx.close.assert_called()
+
+
+def _jwt(exp: int) -> str:
+    body = base64.urlsafe_b64encode(
+        json.dumps({"exp": exp}).encode()).decode().rstrip("=")
+    return f"hdr.{body}.sig"
+
+
+class SavedToken(unittest.TestCase):
+    """login does nothing when the saved token for this app has not expired.
+
+    The portal clock is the Aegis cookie's expiry. The older app's clock is
+    the Clerk JWT, and a zero __client_uat is still signed out.
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name) / "storage-state.json"
+        patch = mock.patch.object(mozi_browser, "STATE_FILE", self.state)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.now = 1_700_000_000
+
+    def save(self, cookies):
+        self.state.write_text(json.dumps({"cookies": cookies}))
+
+    def check(self, base, cookies=None):
+        if cookies is not None:
+            self.save(cookies)
+        with mock.patch.dict(os.environ, {"MOZI_BASE": base}):
+            return mozi_browser.token_still_valid(now=self.now)
+
+    def test_an_unexpired_aegis_cookie_is_valid(self):
+        self.assertTrue(self.check(mozilib.PORTAL_BASE, [{
+            "name": "__Secure-aegis-external.session_token",
+            "value": "tok",
+            "domain": ".acquisition.com",
+            "expires": self.now + 3600,
+        }]))
+
+    def test_an_expired_aegis_cookie_is_not(self):
+        self.assertFalse(self.check(mozilib.PORTAL_BASE, [{
+            "name": "__Secure-aegis-external.session_token",
+            "value": "tok",
+            "domain": ".acquisition.com",
+            "expires": self.now - 1,
+        }]))
+
+    def test_a_session_cookie_is_not_enough(self):
+        self.assertFalse(self.check(mozilib.PORTAL_BASE, [{
+            "name": "__Secure-aegis-external.session_token",
+            "value": "tok",
+            "domain": ".acquisition.com",
+            "expires": -1,
+        }]))
+
+    def test_a_missing_file_is_not_valid(self):
+        self.assertFalse(self.check(mozilib.PORTAL_BASE))
+
+    def test_a_token_on_another_domain_is_not_valid(self):
+        self.assertFalse(self.check(mozilib.PORTAL_BASE, [{
+            "name": "__Secure-aegis-external.session_token",
+            "value": "tok",
+            "domain": "evil.example",
+            "expires": self.now + 3600,
+        }]))
+
+    def test_a_clerk_jwt_does_not_count_on_the_portal(self):
+        self.assertFalse(self.check(mozilib.PORTAL_BASE, [{
+            "name": "__session",
+            "value": _jwt(self.now + 60),
+            "domain": "accounts.acquisition.com",
+            "expires": self.now + 10**7,
+        }, {
+            "name": "__client_uat",
+            "value": "1788993848",
+            "domain": ".acquisition.com",
+            "expires": self.now + 10**7,
+        }]))
+
+    def test_legacy_needs_a_live_jwt_and_a_client_uat(self):
+        live = [{
+            "name": "__session",
+            "value": _jwt(self.now + 60),
+            "domain": "accounts.acquisition.com",
+            "expires": self.now + 10**7,
+        }, {
+            "name": "__client_uat",
+            "value": "1788993848",
+            "domain": ".acquisition.com",
+            "expires": self.now + 10**7,
+        }]
+        self.assertTrue(self.check(mozilib.LEGACY_BASE, live))
+        dead_jwt = [dict(live[0], value=_jwt(self.now - 60)), live[1]]
+        self.assertFalse(self.check(mozilib.LEGACY_BASE, dead_jwt))
+        signed_out = [live[0], dict(live[1], value="0")]
+        self.assertFalse(self.check(mozilib.LEGACY_BASE, signed_out))

@@ -103,7 +103,7 @@ jobs:
       # `--file -` reads the question from stdin before the hop, and the child
       # under the venv cannot read it again, so the parent hands the text over
       # as the child's stdin. With no route on file here, the child then stops
-      # in the transport: exit 1 and "no Mozi endpoint learned yet", which
+      # in the transport: exit 1 and "no ACQ AI chat route learned yet", which
       # proves the text crossed the hop (a child that read an empty stdin
       # stops earlier, with exit 2 and "is empty"). Nothing can be sent:
       # there is no endpoint and no browser here. Reuses the venv the step
@@ -117,7 +117,7 @@ jobs:
           set -e
           printf '%s\n' "$out"
           test "$code" -eq 1
-          grep -q "no Mozi endpoint learned yet" <<<"$out"
+          grep -q "no ACQ AI chat route learned yet" <<<"$out"
       - name: Manifests parse as JSON
         run: |
           for f in .claude-plugin/marketplace.json plugins/acqai/.claude-plugin/plugin.json plugins/acqai/.mcp.json; do
@@ -242,7 +242,7 @@ jobs:
           set -e
           printf '%s\n' "$out"
           test "$code" -eq 1
-          grep -q "no Mozi endpoint learned yet" <<<"$out"
+          grep -q "no ACQ AI chat route learned yet" <<<"$out"
 
   # After each push to main: read the commits since the last release, stamp
   # the version they call for into plugin.json and CHANGELOG.md, tag

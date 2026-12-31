@@ -7,7 +7,9 @@ own docs as the context, one paced question at a time, each one on your yes.
                                       on ACQ AI's sign-in list
   acqai.py login [--company NAME]     open a browser and sign into ACQ AI once
                                       (portal.acquisition.com/advisor); one
-                                      message sent there teaches the route
+                                      message sent there teaches the route.
+                                      While a saved sign-in still holds, it says
+                                      so and opens nothing (--force opens it)
   acqai.py login-legacy [--company N] same, for the older ai.acquisition.com/chat
   acqai.py probe [--session]          what is set up: venv, route, chat, consent
                                       (--session also opens the profile headless
@@ -712,6 +714,10 @@ def cmd_setup(rest: list) -> int:
 
 
 def cmd_login(rest: list, *, origin: str | None = None) -> int:
+    """Open the sign-in window, unless there is nothing to sign in for: a
+    saved sign-in for this app that has not expired, and the route learned
+    on it. --force opens it anyway, since a saved sign-in can outlive the
+    session it names, and so does a company, since that asks to pick again."""
     company = _flag_value(rest, "--company")
     if company:
         mozilib.save_config(company=company)
@@ -719,10 +725,16 @@ def cmd_login(rest: list, *, origin: str | None = None) -> int:
     # The saved conversation stays. It names its app, so login-legacy goes
     # back to a conversation from the older app, and a send on the other app
     # stops and says so.
-    argv = ["login"] + (["--company", company] if company else [])
-    if origin == mozilib.LEGACY_BASE:
-        # Re-enter under the venv as login-legacy so the child keeps the base.
-        argv = ["login-legacy"] + argv[1:]
+    # Re-enter under the venv as login-legacy so the child keeps the base.
+    mode = "login-legacy" if origin == mozilib.LEGACY_BASE else "login"
+    if "--force" not in rest and not company:
+        import mozi_browser
+        if mozi_browser.token_still_valid() and mozi_browser._route_learned():
+            _say(f"you're already signed in to ACQ AI. {SELF} {mode} --force "
+                 "opens the window anyway.")
+            return 0
+    # This process has decided to open the window, so the child is told to.
+    argv = [mode, "--force"] + (["--company", company] if company else [])
     code = _under_venv(argv)
     if code is not None:
         return code
@@ -837,7 +849,8 @@ def cmd_ready(rest: list) -> int:
         else:
             _say(f"login: {out}")
             _say("opening the sign-in window; it waits up to ten minutes for you…")
-            code = cmd_login(list(flags))
+            # The check above found no session, whatever the saved one says.
+            code = cmd_login(["--force", *flags])
             if code:
                 return code
     cfg = mozilib.endpoint() or {}
