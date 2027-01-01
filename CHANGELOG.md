@@ -20,6 +20,12 @@ submit ([platform.claude.com/plugins/submit](https://platform.claude.com/plugins
 after approval their CI bumps the pin when this repo moves. `./release.sh`
 shows what the next release would be.
 
+## [0.11.0] - 2027-01-01
+
+### Added
+- Skip the sign-in window while your saved sign-in still holds (5a65f3f)
+  Running login while you were already signed in opened a browser window with nothing for you to do in it. Now it says you're signed in and opens nothing. When a message sends you back to sign in, it names login --force, which opens the window anyway, and Claude can ask for that from the chat.
+
 ## [0.10.1] - 2026-12-31
 
 ### Fixed
